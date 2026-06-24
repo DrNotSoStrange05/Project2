@@ -1,22 +1,36 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
 
 generator client {
   provider = "prisma-client-js"
 }
 
-datasource db {
-  provider = "postgresql"
-}
-
+// 1. USER IDENTITY & ROLES
 enum Role {
-  CLIENT
-  FREELANCER
-  ADMIN
+  Client
+  Freelancer
+  Admin
 }
 
+model User {
+  id            String    @id @default(uuid())
+  name          String
+  email         String    @unique
+  passwordHash  String
+  role          Role      @default(Freelancer)
+  isVerified    Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+
+  // Relationships
+  projectsCreated Project[]  @relation("ClientProjects")
+  bidsPlaced      Bid[]
+  contractsAsClient Contract[] @relation("ContractClient")
+  contractsAsFreelancer Contract[] @relation("ContractFreelancer")
+}
+
+// 2. PROJECT POSTINGS
 enum ProjectStatus {
   OPEN
   IN_PROGRESS
@@ -24,60 +38,70 @@ enum ProjectStatus {
   CANCELLED
 }
 
+model Project {
+  id          String        @id @default(uuid())
+  title       String
+  description String
+  budget      Float
+  category    String
+  skills      String[]      // Native PostgreSQL String Array
+  deadline    DateTime
+  status      ProjectStatus @default(OPEN)
+  createdAt   DateTime      @default(now())
+
+  // Core Owner
+  clientId    String
+  client      User          @relation("ClientProjects", fields: [clientId], references: [id], onDelete: Cascade)
+
+  // Sub-modules
+  bids        Bid[]
+  contracts   Contract[]
+}
+
+// 3. BIDDING SYSTEM
 enum BidStatus {
   PENDING
   ACCEPTED
   REJECTED
 }
 
-model User {
-  id            String    @id @default(uuid())
-  name          String
-  email         String    @unique
-  password      String
-  role          Role      @default(CLIENT)
-  isVerified    Boolean   @default(false)
-  skills        String[]  @default([])
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-
-  // Relations
-  projects      Project[] @relation("ClientProjects")
-  bids          Bid[]     @relation("FreelancerBids")
-}
-
-model Project {
-  id            String    @id @default(uuid())
-  title         String
-  description   String?
-  budget        Float
-  category      String
-  skills        String[]
-  deadline      DateTime?
-  status        ProjectStatus @default(OPEN)
-  
-  // Relations
-  clientId      String
-  client        User      @relation("ClientProjects", fields: [clientId], references: [id])
-  bids          Bid[]
-
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-}
-
 model Bid {
-  id            String    @id @default(uuid())
-  amount        Float
-  deliveryDays  Int
-  coverLetter   String
-  status        BidStatus @default(PENDING)
+  id           String    @id @default(uuid())
+  amount       Float
+  deliveryDays Int
+  coverLetter  String
+  status       BidStatus @default(PENDING)
+  createdAt    DateTime  @default(now())
 
-  // Relations
+  projectId    String
+  project      Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  freelancerId String
+  freelancer   User      @relation(fields: [freelancerId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, freelancerId]) // Prevents double-bidding on the same project
+}
+
+// 4. ESCROW & MILESTONE CONTRACTS
+enum ContractStatus {
+  ACTIVE
+  MILESTONE_PENDING
+  COMPLETED
+  DISPUTED
+}
+
+model Contract {
+  id            String         @id @default(uuid())
+  escrowBalance Float          @default(0.0)
+  status        ContractStatus @default(ACTIVE)
+  createdAt     DateTime       @default(now())
+
   projectId     String
-  project       Project   @relation(fields: [projectId], references: [id])
-  freelancerId  String
-  freelancer    User      @relation("FreelancerBids", fields: [freelancerId], references: [id])
+  project       Project        @relation(fields: [projectId], references: [id], onDelete: Restrict)
 
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  clientId      String
+  client        User           @relation("ContractClient", fields: [clientId], references: [id])
+
+  freelancerId  String
+  freelancer    User           @relation("ContractFreelancer", fields: [freelancerId], references: [id])
 }
