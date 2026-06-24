@@ -1,6 +1,5 @@
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
 generator client {
@@ -21,6 +20,7 @@ model User {
   passwordHash  String
   role          Role      @default(Freelancer)
   isVerified    Boolean   @default(false)
+  refreshToken  String?
   createdAt     DateTime  @default(now())
 
   // Relationships
@@ -28,6 +28,15 @@ model User {
   bidsPlaced      Bid[]
   contractsAsClient Contract[] @relation("ContractClient")
   contractsAsFreelancer Contract[] @relation("ContractFreelancer")
+  
+  // Messaging
+  conversationsAsClient     Conversation[] @relation("ConversationClient")
+  conversationsAsFreelancer Conversation[] @relation("ConversationFreelancer")
+  messagesSent              Message[]
+
+  // Reviews
+  reviewsGiven    Review[]   @relation("ReviewsGiven")
+  reviewsReceived Review[]   @relation("ReviewsReceived")
 }
 
 // 2. PROJECT POSTINGS
@@ -54,8 +63,10 @@ model Project {
   client      User          @relation("ClientProjects", fields: [clientId], references: [id], onDelete: Cascade)
 
   // Sub-modules
-  bids        Bid[]
-  contracts   Contract[]
+  bids          Bid[]
+  contracts     Contract[]
+  conversations Conversation[]
+  reviews       Review[]
 }
 
 // 3. BIDDING SYSTEM
@@ -104,4 +115,62 @@ model Contract {
 
   freelancerId  String
   freelancer    User           @relation("ContractFreelancer", fields: [freelancerId], references: [id])
+
+  deliverables  Deliverable[]
+}
+
+// 5. MESSAGING FLOW (CONVERSATIONS)
+model Conversation {
+  id           String    @id @default(uuid())
+  projectId    String
+  project      Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  clientId     String
+  client       User      @relation("ConversationClient", fields: [clientId], references: [id], onDelete: Cascade)
+  freelancerId String
+  freelancer   User      @relation("ConversationFreelancer", fields: [freelancerId], references: [id], onDelete: Cascade)
+  messages     Message[]
+  createdAt    DateTime  @default(now())
+
+  @@unique([projectId, clientId, freelancerId])
+}
+
+model Message {
+  id             String       @id @default(uuid())
+  content        String
+  createdAt      DateTime     @default(now())
+  
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  
+  senderId       String
+  sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+}
+
+// 6. RATING & REVIEWS
+model Review {
+  id           String   @id @default(uuid())
+  rating       Int      // 1 to 5
+  comment      String
+  createdAt    DateTime @default(now())
+
+  projectId    String
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  reviewerId   String
+  reviewer     User     @relation("ReviewsGiven", fields: [reviewerId], references: [id], onDelete: Cascade)
+
+  revieweeId   String
+  reviewee     User     @relation("ReviewsReceived", fields: [revieweeId], references: [id], onDelete: Cascade)
+}
+
+// 7. DELIVERABLES
+model Deliverable {
+  id         String   @id @default(uuid())
+  fileName   String
+  filePath   String
+  message    String
+  createdAt  DateTime @default(now())
+
+  contractId String
+  contract   Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
 }
